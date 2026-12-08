@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>湯めぐり旅帖</title>
+<meta name="claude:search" content="日本の名湯100か所と47都道府県をめぐるスタンプ帳アプリ。各温泉の紹介文と泉質、泉質別の効果が見られる。現在地でボタンを押すと県と温泉の御朱印風スタンプがもらえ、日本地図が色づく。写真つき旅日記、各県の名物を食べて写真を載せる名物ごはん帳、季節スタンプ、旅の記録まとめ、しおり画像の書き出しができる。和紙と朱色の御朱印帳のような見た目。">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap">
+<style>
+/* VOICE: 旅の相棒。静かで楽しい、手帳をめくる感じ
+   IDEA: 御朱印帳。和紙の地に朱の印、墨の文字
+   PICTURE: 県が朱に染まっていく日本地図と、季節で色の違う丸い印
+   COLOUR and TYPE: 和紙 #f4efe4 / 墨 #22201c / 朱 #c8321f / 藍 #2c4a6b。見出しはしっぽり明朝、本文は Zen角ゴシック
+   LAYOUT: スマホアプリ。上に題、下にタブ、地図は画面いっぱい */
+:root{color-scheme:light dark;--bg:light-dark(#f4efe4,#16140f);--card:light-dark(#fbf8f1,#211e18);--ink:light-dark(#22201c,#eee7d8);--mute:light-dark(#6f685b,#a39a88);--line:light-dark(#d9d0bd,#3a352b);--shu:light-dark(#c8321f,#e0553f);--ai:light-dark(#2c4a6b,#7fa3c9);--sea:light-dark(#c9d9e0,#14212a);--land:light-dark(#efe5cf,#3a342a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+h1,h2,h3{font-family:"Shippori Mincho",serif;line-height:1.15;margin:0;text-wrap:balance}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:24px;letter-spacing:.06em;white-space:nowrap}
+@media(max-width:480px){header .sub{display:none}}
+header .sub{font-size:13px;color:var(--mute)}
+main{flex:1;position:relative;overflow:hidden}
+.view{position:absolute;inset:0;overflow-y:auto;display:none;padding:16px 16px 24px}
+.view.on{display:block}
+#v-map{padding:0}
+#map{position:absolute;inset:0;background:var(--sea)}
+nav{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
+nav button{all:unset;cursor:pointer;text-align:center;padding:10px 4px;font-size:13px;color:var(--mute);min-height:44px}
+nav button svg{display:block;margin:0 auto 2px;width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6}
+nav button.on{color:var(--shu);font-weight:700}
+nav button:focus-visible,.btn:focus-visible{outline:2px solid var(--ai);outline-offset:2px}
+.btn{font:inherit;font-size:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
+.btn.pri{background:var(--shu);color:#fff;border-color:transparent;font-weight:700}
+.btn.sm{font-size:14px;padding:6px 12px;min-height:36px}
+.stampbtn{position:absolute;z-index:500;left:50%;bottom:20px;transform:translateX(-50%);width:96px;height:96px;border-radius:50%;border:3px solid #fff;background:var(--shu);color:#fff;font:800 18px/1.2 "Shippori Mincho",serif;box-shadow:0 6px 18px rgba(0,0,0,.28);cursor:pointer}
+.stampbtn:active{transform:translateX(-50%) scale(.95)}
+.mapbar{position:absolute;z-index:500;top:10px;left:10px;right:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;pointer-events:none}
+.chip{pointer-events:auto;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;display:flex;gap:6px;align-items:center}
+.chip b{color:var(--shu)}
+.chip select{font:inherit;font-size:14px;background:transparent;color:var(--ink);border:0}
+.testnote{pointer-events:auto;background:var(--ai);color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
+.leaflet-container{font:inherit}
+.leaflet-popup-content{margin:12px 14px;min-width:230px;max-height:58vh;overflow-y:auto}
+.desc{margin:6px 0;font-size:15px;line-height:1.6}
+.qs{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.qs span{font-size:12px;border:1px solid var(--ai);color:var(--ai);border-radius:999px;padding:1px 8px}
+details.ef{margin:6px 0;font-size:13px}
+details.ef summary{cursor:pointer;color:var(--ai);font-weight:700;min-height:28px}
+details.ef ul{margin:4px 0;padding-left:1.2em}
+.small{font-size:12px;color:var(--mute)}
+.small a{color:inherit}
+.tie{font-size:11px;color:var(--mute);display:block;font-family:"Zen Kaku Gothic New",sans-serif;font-weight:400}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--ink)}
+.pop h3{font-size:19px}.pop .meta{font-size:13px;color:var(--mute)}
+.seasons{display:flex;gap:6px;margin:8px 0}
+.seasons .s{width:44px;text-align:center;font-size:12px;color:var(--mute)}
+.seasons svg{width:40px;height:40px;display:block;margin:auto}
+textarea,input[type=text],input[type=date],select.f{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg);color:var(--ink)}
+textarea{min-height:64px;resize:vertical}
+label.l{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.seg button{all:unset;cursor:pointer;padding:8px 16px;font-size:15px;min-height:28px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.grid47{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.cell{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 4px;text-align:center;font-size:13px;cursor:pointer;color:var(--mute)}
+.cell svg{width:64px;height:64px;display:block;margin:0 auto}
+.cell.got{color:var(--ink)}
+.region{font:800 17px "Shippori Mincho",serif;margin:18px 0 8px}
+.olist{display:grid;gap:8px}
+.orow{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer}
+.orow .rk{font:800 18px "Shippori Mincho",serif;color:var(--mute);text-align:right}
+.orow .nm{font-weight:700}.orow .pf{font-size:13px;color:var(--mute)}
+.mini{display:flex;gap:3px}.mini i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line)}
+.title{font-size:30px;margin-bottom:6px}
+.lead{color:var(--mute);margin:0 0 16px;font-size:15px}
+.diary{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:14px}
+.diary .ph{display:flex;overflow-x:auto;scroll-snap-type:x mandatory}
+.diary .ph img{flex:none;width:100%;max-height:320px;object-fit:cover;scroll-snap-align:start}
+.diary .bd{padding:12px 14px}
+.diary h3{font-size:20px}.diary .meta{font-size:13px;color:var(--mute);margin:2px 0 8px}
+.diary p{margin:0;white-space:pre-wrap}
+.diary .act{display:flex;gap:8px;margin-top:10px}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.thumbs img{width:72px;height:72px;object-fit:cover;border-radius:6px}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-bottom:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat .n{font:800 clamp(30px,8vw,40px)/1 "Shippori Mincho",serif;color:var(--shu)}
+.stat .n small{font-size:16px;color:var(--mute)}
+.stat .k{font-size:14px;color:var(--mute)}
+.bar{display:grid;grid-template-columns:6.5em 1fr 4.5em;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.bar .t{height:10px;background:var(--line);border-radius:5px;overflow:hidden}.bar .t i{display:block;height:100%;background:var(--shu)}
+.bar .v{text-align:right;white-space:nowrap;color:var(--mute)}
+.foodgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.food{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.food .ph{aspect-ratio:1;border-radius:50%;overflow:hidden;border:2px dashed var(--line);display:grid;place-items:center;margin:4px auto 8px;width:86%;color:var(--mute);font-size:13px;text-align:center;padding:8px}
+.food.got .ph{border:4px double var(--shu);padding:0}
+.food .ph img{width:100%;height:100%;object-fit:cover}
+.food .fn{font-weight:700;font-size:15px;line-height:1.35}
+.food .fp{font-size:12px;color:var(--mute)}
+.food .seal{position:absolute;right:6px;top:6px;width:44px;height:44px;transform:rotate(-12deg)}
+.food:focus-visible{outline:2px solid var(--ai);outline-offset:2px}
+#foodPhoto{width:100%;max-height:300px;object-fit:cover;border-radius:10px;margin:8px 0}
+.empty{color:var(--mute);text-align:center;padding:30px 10px;border:1px dashed var(--line);border-radius:12px}
+dialog{border:0;border-radius:16px;padding:0;background:var(--card);color:var(--ink);width:min(92vw,460px);max-height:88vh}
+dialog::backdrop{background:rgba(20,16,10,.55)}
+.dlg{padding:18px;overflow-y:auto;max-height:88vh}
+.dlg h2{font-size:22px;margin-bottom:8px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.got-stamps{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:10px 0}
+.got-stamps figure{margin:0;text-align:center;font-size:14px}
+.got-stamps svg{width:120px;height:120px;animation:press .5s ease-out}
+@keyframes press{0%{transform:scale(1.6) rotate(-8deg);opacity:0}70%{transform:scale(.95) rotate(2deg);opacity:1}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.got-stamps svg{animation:none}}
+#shioriImg{width:100%;border-radius:8px;border:1px solid var(--line)}
+.src{font-size:12px;color:var(--mute);margin-top:24px}
+.src a{color:inherit}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:999px;font-size:14px;z-index:9999;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header><h1>湯めぐり旅帖</h1><span class="sub">名湯100選と47都道府県のスタンプ旅</span></header>
+<main>
+  <section class="view on" id="v-map">
+    <div id="map"></div>
+    <div class="mapbar">
+      <span class="chip">県 <b id="cPref">0</b>/47</span>
+      <span class="chip">温泉 <b id="cOnsen">0</b>/100</span>
+      <label class="chip"><input type="checkbox" id="testMode"> テスト</label>
+      <label class="chip" id="seasonWrap" hidden>季節 <select id="testSeason"><option value="">今日</option><option value="spring">春</option><option value="summer">夏</option><option value="autumn">秋</option><option value="winter">冬</option></select></label>
+      <span class="testnote" id="testNote" hidden>地図をタップした場所にいることにします</span>
+    </div>
+    <button class="stampbtn" id="stampBtn">スタンプ<br>を押す</button>
+  </section>
+  <section class="view" id="v-book">
+    <h2 class="title">御朱印帳</h2>
+    <div class="seg" role="tablist"><button class="on" data-seg="pref">都道府県</button><button data-seg="onsen">名湯100選</button></div>
+    <div id="bookBody"></div>
+  </section>
+  <section class="view" id="v-diary">
+    <h2 class="title">旅日記</h2>
+    <p class="lead">写真と文章で旅を残しましょう。温泉や県とつなげておくと、地図からも開けます。</p>
+    <button class="btn pri" id="newDiary">日記を書く</button>
+    <div id="diaryList" style="margin-top:16px"></div>
+  </section>
+  <section class="view" id="v-food">
+    <h2 class="title">名物ごはん帳</h2>
+    <p class="lead" id="foodLead">各都道府県の名物を食べたら写真を載せましょう。写真を載せると、その県の「食」の印が押されます。</p>
+    <div id="foodBody"></div>
+    <p class="src">名物は、観光で訪れたときにお店で食べやすいものを各都道府県から1品選んでいます。説明文はWikipediaなどの記事をもとにまとめ、各名物の画面に出典を載せています。</p>
+  </section>
+  <section class="view" id="v-stats">
+    <h2 class="title">旅の記録</h2>
+    <p class="lead" id="statLead"></p>
+    <div class="big" id="bigStats"></div>
+    <h3 style="font-size:19px;margin-bottom:6px">地方ごとの進み具合（県）</h3>
+    <div id="regionBars"></div>
+    <h3 style="font-size:19px;margin:18px 0 6px">季節スタンプ</h3>
+    <div id="seasonBars"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:20px">
+      <button class="btn pri" id="makeShiori">旅のしおり画像を作る</button>
+      <button class="btn" id="backup">データのバックアップ</button>
+    </div>
+    <p class="src">温泉地リスト：観光経済新聞社「第39回 にっぽんの温泉100選」（<a href="https://www.nta.co.jp/media/tripa/articles/LNn72" target="_blank" rel="noopener">日本旅行の紹介記事</a>で確認）。紹介文と泉質はWikipediaなどの記事をもとにまとめたもので、各温泉の画面に出典を載せています。お湯の効果は環境省の泉質別適応症（浴用）による目安です。温泉地の位置は国土地理院の地名検索で調べた代表地点で、温泉街の中心とは少しずれることがあります。データはこの端末の中だけに保存されます。</p>
+  </section>
+</main>
+<nav>
+  <button class="on" data-v="map"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14"/></svg>地図</button>
+  <button data-v="book"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="5"/></svg>御朱印帳</button>
+  <button data-v="diary"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z M8 9h8 M8 13h8 M8 17h5"/></svg>日記</button>
+  <button data-v="food"><svg viewBox="0 0 24 24"><path d="M3 11h18a9 7 0 0 1-18 0z M8 4c0 2 2 2 2 4 M13 4c0 2 2 2 2 4 M6 21h12"/></svg>名物</button>
+  <button data-v="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2"/></svg>記録</button>
+</nav>
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+<div class="toast" id="toast"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const ONSEN = __ONSEN__;
+const PREF_GEO = __PREF__;
+const MEIBUTSU = __FOOD__;
+const PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県","新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県","鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
+const REGIONS = [["北海道",0,1],["東北",1,7],["関東",7,14],["中部",14,23],["近畿",23,30],["中国",30,35],["四国",35,39],["九州・沖縄",39,47]];
+const SEASONS = {spring:["春","#d9547a"],summer:["夏","#1f7fb5"],autumn:["秋","#c8541f"],winter:["冬","#5b6f8f"]};
+const SKEYS = Object.keys(SEASONS);
+const TEKIOU = {"単純":"自律神経不安定症、不眠症、うつ状態","塩化物":"きりきず、末梢循環障害、冷え性、うつ状態、皮膚乾燥症","炭酸水素塩":"きりきず、末梢循環障害、冷え性、皮膚乾燥症","硫酸塩":"きりきず、末梢循環障害、冷え性、うつ状態、皮膚乾燥症","二酸化炭素":"きりきず、末梢循環障害、冷え性、自律神経不安定症","含鉄":"泉質別の適応症はなし（一般的適応症のみ）","酸性":"アトピー性皮膚炎、尋常性乾癬、耐糖能異常（糖尿病）、表皮化膿症","硫黄":"アトピー性皮膚炎、尋常性乾癬、慢性湿疹、表皮化膿症（硫化水素型は末梢循環障害も）","放射能":"高尿酸血症（痛風）、関節リウマチ、強直性脊椎炎など"};
+const QNAME = k => k === "単純" ? "単純温泉" : k + "泉";
+const rankLabel = o => `第${o.rank}位${o.tie ? "（同率）" : ""}`;
+const ENV_URL = "https://www.env.go.jp/nature/onsen/pdf/2-5_p_11.pdf";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const today = (d = new Date()) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const fmt = s => { if (!s) return ""; const [y, m, d] = s.split("-"); return `${y}年${+m}月${+d}日`; };
+const seasonOf = d => { const m = d.getMonth() + 1; return m >= 3 && m <= 5 ? "spring" : m <= 8 && m >= 6 ? "summer" : m >= 9 && m <= 11 ? "autumn" : "winter"; };
+const shortName = n => n.replace(/温泉郷?$|温泉$/, "").replace(/18湯$/, "") || n;
+
+/* ---------- 保存 ---------- */
+const KEY = "yumeguri.v1";
+let S = { prefs: {}, onsen: {}, notes: {} };
+try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("保存できませんでした"); } };
+
+let dbp = null;
+const db = () => dbp ||= new Promise((res, rej) => { try { const r = indexedDB.open("yumeguri", 2); r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains("diary")) d.createObjectStore("diary", { keyPath: "id" }); if (!d.objectStoreNames.contains("food")) d.createObjectStore("food", { keyPath: "id" }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
+const tx = async (mode, fn, store = "diary") => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction(store, mode); const st = t.objectStore(store); const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); };
+const allFood = async () => { try { return (await tx("readonly", st => st.getAll(), "food")) || []; } catch (e) { return []; } };
+const allDiary = async () => { try { return ((await tx("readonly", st => st.getAll())) || []).sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)); } catch (e) { return []; } };
+
+/* ---------- 色 ---------- */
+const probe = document.createElement("i"); probe.style.display = "none"; document.body.appendChild(probe);
+const css = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color || "#c8321f"; };
+
+/* ---------- 印のSVG ---------- */
+function prefSeal(name, date, on = true) {
+  const c = css(on ? "--shu" : "--line");
+  const t = name.replace(/[都府県]$/, "") ;
+  const chars = [...t];
+  const fs = chars.length > 3 ? 15 : 19;
+  const y0 = 50 - (chars.length - 1) * fs * 0.55;
+  const txt = chars.map((ch, i) => `<text x="50" y="${y0 + i * fs * 1.1 + fs * 0.35}" font-size="${fs}" text-anchor="middle" fill="${c}" font-family="Shippori Mincho,serif" font-weight="800">${esc(ch)}</text>`).join("");
+  return `<svg viewBox="0 0 100 100" aria-label="${esc(name)}"><circle cx="50" cy="50" r="45" fill="none" stroke="${c}" stroke-width="4"/><circle cx="50" cy="50" r="38" fill="none" stroke="${c}" stroke-width="1.5"/>${txt}${date ? `<text x="50" y="92" font-size="8" text-anchor="middle" fill="${c}">${esc(date.replaceAll("-", "."))}</text>` : ""}</svg>`;
+}
+function motif(k, c) {
+  if (k === "spring") return [0, 72, 144, 216, 288].map(a => `<ellipse cx="50" cy="35" rx="7" ry="11" fill="${c}" transform="rotate(${a} 50 50)"/>`).join("") + `<circle cx="50" cy="50" r="4" fill="${css("--card")}"/>`;
+  if (k === "summer") return `<path d="M24 56q7-9 13 0t13 0 13 0 13 0M24 44q7-9 13 0t13 0 13 0 13 0" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"/>`;
+  if (k === "autumn") { let p = ""; for (let i = 0; i < 14; i++) { const a = -Math.PI / 2 + i * Math.PI / 7, r = i % 2 ? 9 : 22; p += (i ? "L" : "M") + (50 + r * Math.cos(a)).toFixed(1) + " " + (48 + r * Math.sin(a)).toFixed(1); } return `<path d="${p}Z" fill="${c}"/><path d="M50 52v18" stroke="${c}" stroke-width="3"/>`; }
+  return [0, 60, 120].map(a => `<path d="M50 28v44M44 32l6 5 6-5M44 68l6-5 6 5" stroke="${c}" stroke-width="3.5" fill="none" stroke-linecap="round" transform="rotate(${a} 50 50)"/>`).join("");
+}
+function onsenSeal(o, k, date) {
+  const on = !!date, c = on ? SEASONS[k][1] : css("--line");
+  const nm = shortName(o.name);
+  return `<svg viewBox="0 0 100 100" aria-label="${esc(o.name)} ${SEASONS[k][0]}"><rect x="6" y="6" width="88" height="88" rx="22" fill="none" stroke="${c}" stroke-width="4"/>${on ? `<g transform="translate(0 -10) scale(1)">${motif(k, c)}</g><text x="50" y="80" font-size="${nm.length > 4 ? 11 : 14}" text-anchor="middle" fill="${c}" font-family="Shippori Mincho,serif" font-weight="800">${esc(nm)}</text>` : `<text x="50" y="58" font-size="20" text-anchor="middle" fill="${c}" font-family="Shippori Mincho,serif">${SEASONS[k][0]}</text>`}</svg>`;
+}
+
+/* ---------- 地理計算 ---------- */
+const prefFeature = {};
+PREF_GEO.features.forEach(f => prefFeature[f.properties.nam_ja] = f);
+const polys = f => f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+function inRing(p, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if (((yi > p[1]) != (yj > p[1])) && (p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi)) c = !c; } return c; }
+const inPoly = (p, poly) => inRing(p, poly[0]) && !poly.slice(1).some(h => inRing(p, h));
+function km(a, b, c, d) { const R = 6371, t = Math.PI / 180, x = Math.sin((c - a) * t / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin((d - b) * t / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+function prefAt(lat, lng) {
+  const p = [lng, lat];
+  for (const f of PREF_GEO.features) if (polys(f).some(pp => inPoly(p, pp))) return f.properties.nam_ja;
+  let best = null, bd = 30;
+  for (const f of PREF_GEO.features) for (const pp of polys(f)) for (const [x, y] of pp[0]) { const d = km(lat, lng, y, x); if (d < bd) { bd = d; best = f.properties.nam_ja; } }
+  return best;
+}
+
+/* ---------- 地図 ---------- */
+const map = L.map("map", { zoomControl: false, attributionControl: true }).fitBounds([[30.5, 128.5], [45.6, 146]]);
+L.control.zoom({ position: "bottomright" }).addTo(map);
+if (window.self === window.top) L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", { attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>', maxZoom: 16, opacity: .55 }).addTo(map);
+const prefLayer = L.geoJSON(PREF_GEO, { style: f => prefStyle(f.properties.nam_ja) }).addTo(map);
+function prefStyle(n) { const got = !!S.prefs[n]; return { color: css("--ink"), weight: .6, opacity: .5, fillColor: got ? css("--shu") : css("--land"), fillOpacity: got ? .7 : .9 }; }
+const markers = {};
+ONSEN.forEach(o => {
+  const m = L.circleMarker([o.lat, o.lng], { radius: 7, weight: 2 }).addTo(map);
+  m.bindPopup(() => popupHTML(o), { maxWidth: 290, autoPanPaddingTopLeft: [10, 120], autoPanPaddingBottomRight: [10, 130] });
+  m.on("popupopen", () => { const ta = document.getElementById("note" + o.id); if (ta) ta.addEventListener("change", () => { S.notes[o.id] = ta.value.trim(); save(); toast("メモを保存しました"); }); const b = document.getElementById("dw" + o.id); if (b) b.addEventListener("click", () => openDiaryForm(null, { onsen: o.id, pref: o.pref })); });
+  markers[o.id] = m;
+});
+const onsenCount = o => SKEYS.filter(k => S.onsen[o.id]?.[k]).length;
+function paint() {
+  prefLayer.eachLayer(l => l.setStyle(prefStyle(l.feature.properties.nam_ja)));
+  ONSEN.forEach(o => { const n = onsenCount(o); markers[o.id].setStyle({ color: n ? css("--shu") : css("--mute"), fillColor: n === 4 ? "#d4a017" : n ? css("--shu") : css("--card"), fillOpacity: n ? .9 : .8 }); });
+  $("#cPref").textContent = Object.keys(S.prefs).length;
+  $("#cOnsen").textContent = ONSEN.filter(o => onsenCount(o)).length;
+}
+function popupHTML(o) {
+  const st = S.onsen[o.id] || {};
+  return `<div class="pop"><div class="meta">${rankLabel(o)}・${esc(o.pref)}</div><h3>${esc(o.name)}</h3>
+  <p class="desc">${esc(o.desc)}</p>
+  <div class="qs">${o.q.map(k => `<span>${esc(QNAME(k))}</span>`).join("")}</div>
+  <details class="ef"><summary>お湯の効果（泉質別の適応症）</summary><ul>${o.q.map(k => `<li><b>${esc(QNAME(k))}</b>：${esc(TEKIOU[k])}</li>`).join("")}</ul><div class="small">環境省の<a href="${ENV_URL}" target="_blank" rel="noopener">泉質別適応症（浴用）</a>による一般的な目安です。実際の効能は源泉や施設ごとの掲示を確認してください。</div></details>
+  <div class="seasons">${SKEYS.map(k => `<div class="s">${onsenSeal(o, k, st[k])}${st[k] ? esc(st[k].slice(5).replace("-", "/")) : SEASONS[k][0]}</div>`).join("")}</div>
+  <label class="l" for="note${o.id}">自分のメモ</label><textarea id="note${o.id}" placeholder="例：また冬に来たい">${esc(S.notes[o.id] || "")}</textarea>
+  <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm" id="dw${o.id}">日記を書く</button></div>
+  <div class="small" style="margin-top:8px">出典：${o.src.map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join("、")}</div></div>`;
+}
+
+/* ---------- テストモードとスタンプ ---------- */
+let fakePos = null, fakeMarker = null;
+$("#testMode").addEventListener("change", e => { const on = e.target.checked; $("#testNote").hidden = !on; $("#seasonWrap").hidden = !on; if (!on && fakeMarker) { fakeMarker.remove(); fakeMarker = null; fakePos = null; } });
+function onMapTap(e) { if (!$("#testMode").checked) return; fakePos = e.latlng; if (fakeMarker) fakeMarker.setLatLng(fakePos); else fakeMarker = L.marker(fakePos, { icon: L.divIcon({ className: "", html: '<div style="width:18px;height:18px;border-radius:50%;background:#2c4a6b;border:3px solid #fff;box-shadow:0 0 0 2px #2c4a6b"></div>', iconSize: [18, 18] }) }).addTo(map); toast("ここにいることにしました"); }
+map.on("click", e => onMapTap(e));
+function getPos() {
+  if ($("#testMode").checked) return fakePos ? Promise.resolve({ lat: fakePos.lat, lng: fakePos.lng }) : Promise.reject(new Error("テストモードです。先に地図をタップして場所を決めてください。"));
+  return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error("この環境では位置情報が使えません。")); navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => rej(new Error("位置情報を取得できませんでした。ブラウザの位置情報の許可を確認してください。地図上部の「テスト」をオンにすると、タップした場所で試せます。")), { enableHighAccuracy: true, timeout: 15000 }); });
+}
+$("#stampBtn").addEventListener("click", async () => {
+  const btn = $("#stampBtn"); btn.disabled = true;
+  try {
+    const p = await getPos();
+    const now = new Date(), d = today(now);
+    const season = ($("#testMode").checked && $("#testSeason").value) || seasonOf(now);
+    const pref = prefAt(p.lat, p.lng);
+    let html = "", got = [];
+    if (!pref) { html = "<p>日本の都道府県の外にいるようです。</p>"; }
+    else {
+      const rec = S.prefs[pref];
+      if (!rec) { S.prefs[pref] = { first: d, last: d, days: [d] }; got.push(`<figure>${prefSeal(pref, d)}<figcaption>${esc(pref)}の印<br><b>はじめての県！</b></figcaption></figure>`); }
+      else if (!rec.days.includes(d)) { rec.days.push(d); rec.last = d; got.push(`<figure>${prefSeal(pref, rec.first)}<figcaption>${esc(pref)}<br>${rec.days.length}日目の訪問</figcaption></figure>`); }
+      else got.push(`<figure>${prefSeal(pref, rec.first)}<figcaption>${esc(pref)}<br>今日はもう押しています</figcaption></figure>`);
+      const near = ONSEN.map(o => ({ o, d: km(p.lat, p.lng, o.lat, o.lng) })).sort((a, b) => a.d - b.d);
+      const hit = near.find(x => x.d <= x.o.r);
+      if (hit) {
+        const o = hit.o, st = S.onsen[o.id] ||= {};
+        if (!st[season]) { st[season] = d; got.push(`<figure>${onsenSeal(o, season, d)}<figcaption>${esc(o.name)}<br>${SEASONS[season][0]}の印${onsenCount(o) === 4 ? "<br><b>四季コンプリート！</b>" : ""}</figcaption></figure>`); }
+        else got.push(`<figure>${onsenSeal(o, season, st[season])}<figcaption>${esc(o.name)}<br>${SEASONS[season][0]}の印は押印済み</figcaption></figure>`);
+        html += `<p class="desc">${esc(o.desc)}</p><div class="qs" style="justify-content:center">${o.q.map(k => `<span>${esc(QNAME(k))}</span>`).join("")}</div>`;
+      } else {
+        const nx = near.find(x => onsenCount(x.o) < 4) || near[0];
+        html += `<p>近くに名湯100選の温泉地はありません。いちばん近いのは<b>${esc(nx.o.name)}</b>（約${Math.round(nx.d)}km）です。</p>`;
+      }
+    }
+    save(); paint();
+    showDlg(`<h2>スタンプ</h2><div class="got-stamps">${got.join("")}</div>${html}<div class="row"><button class="btn pri" data-close>閉じる</button></div>`);
+  } catch (e) { showDlg(`<h2>スタンプを押せませんでした</h2><p>${esc(e.message)}</p><div class="row"><button class="btn pri" data-close>閉じる</button></div>`); }
+  finally { btn.disabled = false; }
+});
+
+/* ---------- ダイアログ・トースト ---------- */
+const dlg = $("#dlg");
+function showDlg(html) { $("#dlgBody").innerHTML = html; if (!dlg.open) dlg.showModal(); }
+dlg.addEventListener("click", e => { if (e.target === dlg || e.target.closest("[data-close]")) dlg.close(); });
+let tt; function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 1800); }
+function askConfirm(msg, okLabel) { return new Promise(res => { showDlg(`<p>${esc(msg)}</p><div class="row"><button class="btn" id="cNo">やめる</button><button class="btn pri" id="cYes">${esc(okLabel)}</button></div>`); $("#cNo").onclick = () => { dlg.close(); res(false); }; $("#cYes").onclick = () => { dlg.close(); res(true); }; }); }
+
+/* ---------- タブ ---------- */
+let view = "map";
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => go(b.dataset.v)));
+function go(v) { view = v; document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v)); if (v === "map") setTimeout(() => map.invalidateSize(), 0); if (v === "book") renderBook(); if (v === "diary") renderDiary(); if (v === "stats") renderStats(); if (v === "food") renderFood(); }
+
+/* ---------- 御朱印帳 ---------- */
+let seg = "pref";
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => { seg = b.dataset.seg; document.querySelectorAll(".seg button").forEach(x => x.classList.toggle("on", x === b)); renderBook(); }));
+function renderBook() {
+  const el = $("#bookBody");
+  if (seg === "pref") {
+    el.innerHTML = REGIONS.map(([rn, a, b]) => `<div class="region">${rn}</div><div class="grid47">${PREFS.slice(a, b).map(p => { const r = S.prefs[p]; return `<div class="cell ${r ? "got" : ""}" data-pref="${esc(p)}">${prefSeal(p, r?.first, !!r)}${esc(p)}</div>`; }).join("")}</div>`).join("");
+    el.querySelectorAll("[data-pref]").forEach(c => c.onclick = () => prefDetail(c.dataset.pref));
+  } else {
+    el.innerHTML = `<div class="olist">${ONSEN.map(o => `<div class="orow" data-o="${o.id}"><span class="rk">${o.rank}${o.tie ? '<span class="tie">同率</span>' : ""}</span><span><span class="nm">${esc(o.name)}</span><br><span class="pf">${esc(o.pref)}・${esc(o.q.map(QNAME).join("、"))}</span></span><span class="mini">${SKEYS.map(k => `<i style="${S.onsen[o.id]?.[k] ? `background:${SEASONS[k][1]};border-color:${SEASONS[k][1]}` : ""}" title="${SEASONS[k][0]}"></i>`).join("")}</span></div>`).join("")}</div>`;
+    el.querySelectorAll("[data-o]").forEach(c => c.onclick = () => { const o = ONSEN[c.dataset.o - 1]; go("map"); map.setView([o.lat, o.lng], 11); setTimeout(() => markers[o.id].openPopup(), 250); });
+  }
+}
+function prefDetail(p) {
+  const r = S.prefs[p], os = ONSEN.filter(o => o.pref === p);
+  showDlg(`<h2>${esc(p)}</h2><div class="got-stamps">${prefSeal(p, r?.first, !!r)}</div>
+  <p>${r ? `はじめて ${fmt(r.first)}・訪問 ${r.days.length}日` : "まだ訪れていません"}</p>
+  <p>この県の名湯100選：${os.length ? os.map(o => esc(o.name) + (onsenCount(o) ? "（印あり）" : "")).join("、") : "なし"}</p>
+  <div class="row"><button class="btn" id="pdMap">地図で見る</button><button class="btn pri" data-close>閉じる</button></div>`);
+  $("#pdMap").onclick = () => { dlg.close(); go("map"); const f = prefFeature[p]; if (f) map.fitBounds(L.geoJSON(f).getBounds()); };
+}
+
+/* ---------- 日記 ---------- */
+const urls = [];
+function revokeAll() { urls.splice(0).forEach(u => URL.revokeObjectURL(u)); }
+const blobUrl = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
+async function renderDiary() {
+  revokeAll();
+  const list = await allDiary(), el = $("#diaryList");
+  if (!list.length) { el.innerHTML = `<div class="empty">まだ日記はありません。<br>旅の一日を写真と一緒に書いてみましょう。</div>`; return; }
+  el.innerHTML = list.map(d => { const o = d.onsen ? ONSEN[d.onsen - 1] : null; return `<article class="diary">${d.photos?.length ? `<div class="ph">${d.photos.map(b => `<img src="${blobUrl(b)}" alt="">`).join("")}</div>` : ""}<div class="bd"><h3>${esc(d.title || "無題")}</h3><div class="meta">${fmt(d.date)}${d.pref ? "・" + esc(d.pref) : ""}${o ? "・" + esc(o.name) : ""}</div><p>${esc(d.text)}</p><div class="act"><button class="btn sm" data-ed="${esc(d.id)}">編集</button><button class="btn sm" data-del="${esc(d.id)}">削除</button></div></div></article>`; }).join("");
+  el.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => openDiaryForm(list.find(x => x.id === b.dataset.ed)));
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (await askConfirm("この日記を削除しますか？元に戻せません。", "削除する")) { await tx("readwrite", st => st.delete(b.dataset.del)); renderDiary(); toast("削除しました"); } });
+}
+$("#newDiary").addEventListener("click", () => openDiaryForm());
+async function shrink(file) {
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) return file;
+  const s = Math.min(1, 1280 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", .82));
+}
+function openDiaryForm(d, preset = {}) {
+  d = d || { id: Date.now().toString(36), date: today(), title: "", text: "", photos: [], pref: preset.pref || "", onsen: preset.onsen || "" };
+  let photos = [...(d.photos || [])];
+  const prefOpts = PREFS.map(p => `<option ${p === d.pref ? "selected" : ""}>${p}</option>`).join("");
+  const onsenOpts = ONSEN.map(o => `<option value="${o.id}" ${o.id == d.onsen ? "selected" : ""}>${esc(o.name)}（${esc(o.pref)}）</option>`).join("");
+  showDlg(`<h2>${d.title ? "日記を編集" : "日記を書く"}</h2>
+  <label class="l" for="fT">タイトル</label><input type="text" id="fT" value="${esc(d.title)}" placeholder="例：湯けむりの町を歩いた日">
+  <label class="l" for="fD">日付</label><input type="date" id="fD" value="${esc(d.date)}">
+  <label class="l" for="fP">都道府県</label><select class="f" id="fP"><option value="">えらばない</option>${prefOpts}</select>
+  <label class="l" for="fO">温泉（名湯100選）</label><select class="f" id="fO"><option value="">えらばない</option>${onsenOpts}</select>
+  <label class="l" for="fX">本文</label><textarea id="fX" style="min-height:140px">${esc(d.text)}</textarea>
+  <label class="l" for="fF">写真（4枚まで）</label><input type="file" id="fF" accept="image/*" multiple><div class="thumbs" id="fTh"></div>
+  <div class="row"><button class="btn" data-close>やめる</button><button class="btn pri" id="fS">保存する</button></div>`);
+  const th = () => { $("#fTh").innerHTML = photos.map((b, i) => `<img src="${blobUrl(b)}" alt="" data-i="${i}" title="タップで外す">`).join(""); $("#fTh").querySelectorAll("img").forEach(im => im.onclick = () => { photos.splice(+im.dataset.i, 1); th(); }); };
+  th();
+  $("#fO").onchange = e => { const o = ONSEN[e.target.value - 1]; if (o) $("#fP").value = o.pref; };
+  $("#fF").onchange = async e => { for (const f of [...e.target.files]) { if (photos.length >= 4) break; photos.push(await shrink(f)); } th(); e.target.value = ""; };
+  $("#fS").onclick = async () => {
+    const rec = { id: d.id, title: $("#fT").value.trim(), date: $("#fD").value || today(), pref: $("#fP").value, onsen: +$("#fO").value || "", text: $("#fX").value, photos };
+    try { await tx("readwrite", st => st.put(rec)); dlg.close(); toast("日記を保存しました"); go("diary"); } catch (e) { toast("保存できませんでした"); }
+  };
+}
+
+/* ---------- 記録まとめ ---------- */
+async function computeStats() {
+  const diaries = await allDiary();
+  const days = new Set();
+  Object.values(S.prefs).forEach(r => r.days.forEach(x => days.add(x)));
+  Object.values(S.onsen).forEach(st => SKEYS.forEach(k => st[k] && days.add(st[k])));
+  diaries.forEach(x => days.add(x.date));
+  const foods = await allFood(); foods.forEach(x => x.date && days.add(x.date));
+  const sorted = [...days].sort();
+  const sc = {}; SKEYS.forEach(k => sc[k] = ONSEN.filter(o => S.onsen[o.id]?.[k]).length);
+  return { foodN: foods.length, prefN: Object.keys(S.prefs).length, onsenN: ONSEN.filter(o => onsenCount(o)).length, seasonN: SKEYS.reduce((a, k) => a + sc[k], 0), fourN: ONSEN.filter(o => onsenCount(o) === 4).length, diaryN: diaries.length, photoN: diaries.reduce((a, x) => a + (x.photos?.length || 0), 0), days: sorted.length, first: sorted[0], last: sorted.at(-1), sc };
+}
+async function renderStats() {
+  const s = await computeStats();
+  $("#statLead").textContent = s.first ? `${fmt(s.first)}から${fmt(s.last)}まで、${s.days}日ぶんの旅の記録があります。` : "スタンプを押すと、ここに旅の記録がたまっていきます。";
+  const cards = [["旅した日", s.days, "日"], ["都道府県", s.prefN, "/47"], ["名湯100選", s.onsenN, "/100"], ["季節スタンプ", s.seasonN, "/400"], ["名物", s.foodN, "/47"], ["四季コンプ", s.fourN, "湯"], ["日記", s.diaryN, "件"]];
+  $("#bigStats").innerHTML = cards.map(([k, n, u]) => `<div class="stat"><div class="n">${n}<small>${u}</small></div><div class="k">${k}</div></div>`).join("");
+  $("#regionBars").innerHTML = REGIONS.map(([rn, a, b]) => { const tot = b - a, got = PREFS.slice(a, b).filter(p => S.prefs[p]).length; return `<div class="bar"><span>${rn}</span><span class="t"><i style="width:${got / tot * 100}%"></i></span><span class="v">${got}/${tot}</span></div>`; }).join("");
+  $("#seasonBars").innerHTML = SKEYS.map(k => `<div class="bar"><span>${SEASONS[k][0]}</span><span class="t"><i style="width:${s.sc[k]}%;background:${SEASONS[k][1]}"></i></span><span class="v">${s.sc[k]}/100</span></div>`).join("");
+}
+
+/* ---------- しおり画像 ---------- */
+$("#makeShiori").addEventListener("click", async () => {
+  const s = await computeStats();
+  const W = 1080, H = 1440, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  await document.fonts?.ready;
+  g.fillStyle = "#f4efe4"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#c8321f"; g.lineWidth = 6; g.strokeRect(36, 36, W - 72, H - 72); g.lineWidth = 2; g.strokeRect(50, 50, W - 100, H - 100);
+  g.fillStyle = "#22201c"; g.font = '800 72px "Shippori Mincho",serif'; g.fillText("湯めぐり旅帖", 90, 160);
+  g.font = '32px "Zen Kaku Gothic New",sans-serif'; g.fillStyle = "#6f685b";
+  g.fillText(s.first ? `${fmt(s.first)} 〜 ${fmt(s.last)}` : today().replaceAll("-", "."), 92, 215);
+  // 地図
+  const bx = 90, by = 250, bw = 900, bh = 760, lng0 = 128.2, lng1 = 146, lat0 = 30.6, lat1 = 45.7;
+  const k = Math.min(bw / ((lng1 - lng0) * Math.cos(38 * Math.PI / 180)), bh / (lat1 - lat0));
+  const P = (x, y, ok) => { if (ok) { x += 1.6; y += 10.2; } return [bx + (x - lng0) * Math.cos(38 * Math.PI / 180) * k, by + (lat1 - y) * k]; };
+  PREF_GEO.features.forEach(f => { const n = f.properties.nam_ja, ok = n === "沖縄県"; g.beginPath(); polys(f).forEach(pp => pp.forEach(r => r.forEach(([x, y], i) => { const [X, Y] = P(x, y, ok); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }))); g.fillStyle = S.prefs[n] ? "#c8321f" : "#d9cfb9"; g.fill("evenodd"); g.strokeStyle = "#f4efe4"; g.lineWidth = 1.2; g.stroke(); });
+  const [ox, oy] = P(126.6, 27.3, true), [ox2, oy2] = P(128.6, 25.8, true); g.strokeStyle = "#b9ae97"; g.lineWidth = 2; g.strokeRect(ox, oy, ox2 - ox, oy2 - oy);
+  ONSEN.forEach(o => { const n = onsenCount(o); if (!n) return; const [X, Y] = P(o.lng, o.lat, false); g.beginPath(); g.arc(X, Y, 8, 0, 7); g.fillStyle = n === 4 ? "#d4a017" : "#fff"; g.fill(); g.strokeStyle = "#22201c"; g.lineWidth = 2; g.stroke(); });
+  // 数字
+  const items = [["都道府県", s.prefN, "/47"], ["名湯100選", s.onsenN, "/100"], ["名物", s.foodN, "/47"], ["旅した日", s.days, "日"], ["季節スタンプ", s.seasonN, "/400"], ["日記", s.diaryN, "件"]];
+  items.forEach(([lab, n, u], i) => { const x = 90 + (i % 3) * 310, y = 1080 + Math.floor(i / 3) * 150; g.fillStyle = "#6f685b"; g.font = '30px "Zen Kaku Gothic New",sans-serif'; g.fillText(lab, x, y); g.fillStyle = "#c8321f"; g.font = '800 76px "Shippori Mincho",serif'; g.fillText(String(n), x, y + 88); const w = g.measureText(String(n)).width; g.fillStyle = "#6f685b"; g.font = '32px "Zen Kaku Gothic New",sans-serif'; g.fillText(u, x + w + 8, y + 88); });
+  g.fillStyle = "#6f685b"; g.font = '24px "Zen Kaku Gothic New",sans-serif'; g.fillText("温泉地：第39回 にっぽんの温泉100選（観光経済新聞社）", 90, H - 108); g.fillText("名物：各県のご当地グルメ（出典はアプリ内に記載）", 90, H - 74);
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  const u = blobUrl(blob);
+  showDlg(`<h2>旅のしおり</h2><img id="shioriImg" src="${u}" alt="旅のしおり画像"><p style="font-size:14px;color:var(--mute)">保存できないときは、画像を長押し（パソコンは右クリック）して保存してください。</p><div class="row"><button class="btn" id="shShare">共有</button><button class="btn pri" id="shSave">保存</button></div>`);
+  $("#shSave").onclick = () => { const a = document.createElement("a"); a.href = u; a.download = `yumeguri-${today()}.png`; document.body.appendChild(a); a.click(); a.remove(); };
+  $("#shShare").onclick = async () => { try { const f = new File([blob], "yumeguri.png", { type: "image/png" }); if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: "湯めぐり旅帖" }); else toast("この環境では共有できません"); } catch (e) { toast("共有できませんでした"); } };
+});
+
+/* ---------- 名物ごはん帳 ---------- */
+const MAFF = "https://www.maff.go.jp/j/syokuiku/kodomo_navi/cuisine/cuisine";
+function foodSeal(f) {
+  const c = css("--shu"), t = [...f.n.replace(/（.*）/, "")].slice(0, 5);
+  return `<svg class="seal" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="${css("--card")}" stroke="${c}" stroke-width="5"/><text x="50" y="66" font-size="48" text-anchor="middle" fill="${c}" font-family="Shippori Mincho,serif" font-weight="800">食</text></svg>`;
+}
+async function renderFood() {
+  revokeAll();
+  const recs = {}; (await allFood()).forEach(r => recs[r.id] = r);
+  const n = Object.keys(recs).length;
+  $("#foodLead").textContent = n ? `${n}/47県の名物を食べました。写真を載せると、その県の「食」の印が押されます。` : "各都道府県の名物を食べたら写真を載せましょう。写真を載せると、その県の「食」の印が押されます。";
+  $("#foodBody").innerHTML = REGIONS.map(([rn, a, b]) => `<div class="region">${rn}</div><div class="foodgrid">${MEIBUTSU.slice(a, b).map((f, k) => { const i = a + k, r = recs[i]; return `<button class="food ${r ? "got" : ""}" data-f="${i}"><div class="ph">${r ? `<img src="${blobUrl(r.photo)}" alt="${esc(f.n)}の写真">` : "まだ"}</div>${r ? foodSeal(f) : ""}<div class="fn">${esc(f.n)}</div><div class="fp">${esc(PREFS[i])}${r ? "・" + esc(r.date.replaceAll("-", "/")) : ""}</div></button>`; }).join("")}</div>`).join("");
+  $("#foodBody").querySelectorAll("[data-f]").forEach(b => b.onclick = () => foodDetail(+b.dataset.f, recs[+b.dataset.f]));
+}
+function foodDetail(i, r) {
+  const f = MEIBUTSU[i];
+  let photo = r?.photo || null;
+  showDlg(`<div class="meta" style="font-size:13px;color:var(--mute)">${esc(PREFS[i])}の名物</div><h2>${esc(f.n)}</h2><p class="desc">${esc(f.d)}</p>
+  <div class="small">出典：<a href="${esc(f.s[1])}" target="_blank" rel="noopener">${esc(f.s[0])}</a></div>
+  <div id="fdPh">${photo ? `<img id="foodPhoto" src="${blobUrl(photo)}" alt="">` : ""}</div>
+  <label class="l" for="fdF">${photo ? "写真を変える" : "食べた写真を載せる"}</label><input type="file" id="fdF" accept="image/*">
+  <label class="l" for="fdD">食べた日</label><input type="date" id="fdD" value="${esc(r?.date || today())}">
+  <label class="l" for="fdM">ひとことメモ（お店や感想など）</label><input type="text" id="fdM" value="${esc(r?.memo || "")}">
+  <div class="row">${r ? '<button class="btn" id="fdDel">印を消す</button>' : ""}<button class="btn" data-close>閉じる</button><button class="btn pri" id="fdS">保存する</button></div>`);
+  $("#fdF").onchange = async e => { const file = e.target.files[0]; if (!file) return; photo = await shrink(file); $("#fdPh").innerHTML = `<img id="foodPhoto" src="${blobUrl(photo)}" alt="">`; };
+  $("#fdS").onclick = async () => {
+    if (!photo) { toast("写真を選んでください"); return; }
+    const isNew = !r;
+    const rec = { id: i, photo, date: $("#fdD").value || today(), memo: $("#fdM").value.trim() };
+    try { await tx("readwrite", st => st.put(rec), "food"); } catch (e) { toast("保存できませんでした"); return; }
+    if (isNew) showDlg(`<h2>${esc(PREFS[i])}の「食」の印</h2><div class="got-stamps"><figure><svg viewBox="0 0 100 100" style="width:120px;height:120px"><circle cx="50" cy="50" r="44" fill="none" stroke="${css("--shu")}" stroke-width="5"/><circle cx="50" cy="50" r="37" fill="none" stroke="${css("--shu")}" stroke-width="1.5"/><text x="50" y="66" font-size="44" text-anchor="middle" fill="${css("--shu")}" font-family="Shippori Mincho,serif" font-weight="800">食</text></svg><figcaption>${esc(f.n)}<br>${esc(fmt(rec.date))}</figcaption></figure></div><div class="row"><button class="btn pri" data-close>閉じる</button></div>`);
+    else { dlg.close(); toast("保存しました"); }
+    renderFood();
+  };
+  if (r) $("#fdDel").onclick = async () => { if (await askConfirm(`${f.n}の印と写真を消しますか？元に戻せません。`, "消す")) { await tx("readwrite", st => st.delete(i), "food"); toast("消しました"); renderFood(); } };
+}
+
+/* ---------- バックアップ ---------- */
+$("#backup").addEventListener("click", () => {
+  const txt = JSON.stringify(S);
+  showDlg(`<h2>データのバックアップ</h2><p style="font-size:14px">スタンプとメモのデータです（日記の写真は含みません）。コピーしてメモなどに保存しておくと、別の端末に貼り付けて戻せます。</p><textarea id="bk" style="min-height:120px;font-size:13px">${esc(txt)}</textarea><div class="row"><button class="btn" id="bkIn">貼り付けたデータで戻す</button><button class="btn pri" id="bkCp">コピー</button></div>`);
+  $("#bkCp").onclick = async () => { try { await navigator.clipboard.writeText($("#bk").value); toast("コピーしました"); } catch (e) { $("#bk").select(); toast("選択したのでコピーしてください"); } };
+  $("#bkIn").onclick = async () => { try { const v = JSON.parse($("#bk").value); if (!v.prefs || !v.onsen) throw 0; if (!(await askConfirm("今のスタンプを、貼り付けたデータで置き換えますか？", "置き換える"))) return; S = Object.assign({ prefs: {}, onsen: {}, notes: {} }, v); save(); paint(); toast("戻しました"); } catch (e) { toast("データの形が正しくありません"); } };
+});
+
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", paint);
+new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+paint();
+}
+</script>
+</body>
+</html>
