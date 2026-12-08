@@ -39,6 +39,9 @@ nav button:focus-visible,.btn:focus-visible{outline:2px solid var(--ai);outline-
 .btn.pri{background:var(--shu);color:#fff;border-color:transparent;font-weight:700}
 .btn.sm{font-size:14px;padding:6px 12px;min-height:36px}
 .stampbtn{position:absolute;z-index:500;left:50%;bottom:20px;transform:translateX(-50%);width:96px;height:96px;border-radius:50%;border:3px solid #fff;background:var(--shu);color:#fff;font:800 18px/1.2 "Shippori Mincho",serif;box-shadow:0 6px 18px rgba(0,0,0,.28);cursor:pointer}
+.locbtn{position:absolute;z-index:500;left:12px;bottom:28px;width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ai);display:grid;place-items:center;box-shadow:0 3px 10px rgba(0,0,0,.18);cursor:pointer}
+.locbtn svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:2}
+.locbtn.on{background:var(--ai);color:#fff}
 .stampbtn:active{transform:translateX(-50%) scale(.95)}
 .mapbar{position:absolute;z-index:500;top:10px;left:10px;right:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;pointer-events:none}
 .chip{pointer-events:auto;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;display:flex;gap:6px;align-items:center}
@@ -135,6 +138,7 @@ dialog::backdrop{background:rgba(20,16,10,.55)}
       <label class="chip" id="seasonWrap" hidden>季節 <select id="testSeason"><option value="">今日</option><option value="spring">春</option><option value="summer">夏</option><option value="autumn">秋</option><option value="winter">冬</option></select></label>
       <span class="testnote" id="testNote" hidden>地図をタップした場所にいることにします</span>
     </div>
+    <button class="locbtn" id="locBtn" aria-label="現在地を表示"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     <button class="stampbtn" id="stampBtn">スタンプ<br>を押す</button>
   </section>
   <section class="view" id="v-book">
@@ -290,9 +294,27 @@ let fakePos = null, fakeMarker = null;
 $("#testMode").addEventListener("change", e => { const on = e.target.checked; $("#testNote").hidden = !on; $("#seasonWrap").hidden = !on; if (!on && fakeMarker) { fakeMarker.remove(); fakeMarker = null; fakePos = null; } });
 function onMapTap(e) { if (!$("#testMode").checked) return; fakePos = e.latlng; if (fakeMarker) fakeMarker.setLatLng(fakePos); else fakeMarker = L.marker(fakePos, { icon: L.divIcon({ className: "", html: '<div style="width:18px;height:18px;border-radius:50%;background:#2c4a6b;border:3px solid #fff;box-shadow:0 0 0 2px #2c4a6b"></div>', iconSize: [18, 18] }) }).addTo(map); toast("ここにいることにしました"); }
 map.on("click", e => onMapTap(e));
+/* ---------- 現在地 ---------- */
+let hereDot = null, hereAcc = null, watchId = null, centerNext = false;
+function showHere(lat, lng, acc) {
+  const ll = [lat, lng];
+  if (!hereDot) {
+    hereAcc = L.circle(ll, { radius: acc || 50, color: "#2b7de9", weight: 1, fillColor: "#2b7de9", fillOpacity: .12, interactive: false }).addTo(map);
+    hereDot = L.circleMarker(ll, { radius: 8, color: "#fff", weight: 3, fillColor: "#2b7de9", fillOpacity: 1, interactive: false }).addTo(map);
+  } else { hereDot.setLatLng(ll); hereAcc.setLatLng(ll).setRadius(acc || 50); }
+  if (centerNext) { centerNext = false; map.setView(ll, Math.max(map.getZoom(), 11)); }
+}
+function startWatch() {
+  if (watchId !== null || !navigator.geolocation) return;
+  $("#locBtn").classList.add("on");
+  watchId = navigator.geolocation.watchPosition(p => showHere(p.coords.latitude, p.coords.longitude, p.coords.accuracy), () => { toast("現在地を取得できませんでした"); navigator.geolocation.clearWatch(watchId); watchId = null; $("#locBtn").classList.remove("on"); }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+}
+$("#locBtn").addEventListener("click", () => { if (hereDot) map.setView(hereDot.getLatLng(), Math.max(map.getZoom(), 11)); else centerNext = true; startWatch(); });
+try { navigator.permissions?.query({ name: "geolocation" }).then(r => { if (r.state === "granted") startWatch(); }).catch(() => {}); } catch (e) {}
+
 function getPos() {
   if ($("#testMode").checked) return fakePos ? Promise.resolve({ lat: fakePos.lat, lng: fakePos.lng }) : Promise.reject(new Error("テストモードです。先に地図をタップして場所を決めてください。"));
-  return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error("この環境では位置情報が使えません。")); navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => rej(new Error("位置情報を取得できませんでした。ブラウザの位置情報の許可を確認してください。地図上部の「テスト」をオンにすると、タップした場所で試せます。")), { enableHighAccuracy: true, timeout: 15000 }); });
+  return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error("この環境では位置情報が使えません。")); navigator.geolocation.getCurrentPosition(p => { showHere(p.coords.latitude, p.coords.longitude, p.coords.accuracy); startWatch(); res({ lat: p.coords.latitude, lng: p.coords.longitude }); }, () => rej(new Error("位置情報を取得できませんでした。ブラウザの位置情報の許可を確認してください。地図上部の「テスト」をオンにすると、タップした場所で試せます。")), { enableHighAccuracy: true, timeout: 15000 }); });
 }
 $("#stampBtn").addEventListener("click", async () => {
   const btn = $("#stampBtn"); btn.disabled = true;
